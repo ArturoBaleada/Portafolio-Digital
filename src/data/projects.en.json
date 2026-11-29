@@ -45,7 +45,7 @@
       "/projects/patas-1.jpeg",
       "/projects/patas-2.jpeg"
     ],
-    "tags": ["TYPESCRIPT", "REACT", "TAILWIND", "POSTGRES", "NODE"]
+    "tags": ["TYPESCRIPT", "REACT", "TAILWIND", "NODE", "SUPABASE"]
   },
   {
     "title": "Simpli — Healthcare & Insurance Management Platform",
@@ -56,7 +56,7 @@
       "/projects/simpli-2.jpeg",
       "/projects/simpli-3.jpeg"
     ],
-    "tags": ["TYPESCRIPT", "REACT", "TAILWIND", "POSTGRES", "NODE"]
+    "tags": ["TYPESCRIPT", "REACT", "TAILWIND", "NODE", "SUPABASE"]
   },
   {
     "title": "Plaza San Miguel — Real Estate & Pre-sale Portal",
