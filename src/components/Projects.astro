@@ -102,10 +102,11 @@ const PROJECTS = projectsData.map((project) => ({
       return (
         <article class="project-card flex flex-col space-x-0 space-y-6 group md:flex-row md:space-x-10 md:space-y-0">
           <div class="w-full md:w-1/2 flex flex-col gap-3">
-            <div class="project-gallery relative flex items-center justify-center shadow-xl overflow-hidden rounded-xl border border-stone-200/60 dark:border-gray-800 lg:hover:border-amber-600/40 bg-black/60 dark:bg-gray-950 aspect-video w-full group/img">
+            <div class={`project-gallery relative flex items-center justify-center shadow-xl overflow-hidden rounded-xl border border-stone-200/60 dark:border-gray-800 lg:hover:border-amber-600/40 bg-black/60 dark:bg-gray-950 aspect-video w-full group/img ${projectImages.length > 1 ? "touch-pan-y select-none cursor-grab active:cursor-grabbing" : ""}`}>
               <img
                 alt={title}
-                class="main-project-image object-contain w-full h-full transition-opacity duration-300"
+                class="main-project-image object-contain w-full h-full transition-[opacity,transform] duration-200 ease-out pointer-events-none select-none"
+                draggable="false"
                 loading="lazy"
                 src={projectImages[0]}
               />
@@ -212,29 +213,60 @@ const PROJECTS = projectsData.map((project) => ({
   document.addEventListener("astro:page-load", () => {
     const articles = document.querySelectorAll("article.project-card")
     articles.forEach((article) => {
+      const gallery = article.querySelector(".project-gallery") as HTMLElement | null
       const mainImg = article.querySelector(".main-project-image") as HTMLImageElement | null
       const counter = article.querySelector(".gallery-counter")
+      const thumbsContainer = article.querySelector(".thumb-btn")?.parentElement as HTMLElement | null
       const thumbs = article.querySelectorAll(".thumb-btn")
       const prevBtn = article.querySelector(".prev-img-btn")
       const nextBtn = article.querySelector(".next-img-btn")
 
-      if (!mainImg || thumbs.length <= 1) return
+      if (!gallery || !mainImg || thumbs.length <= 1) return
 
       const images = Array.from(thumbs).map(
         (btn) => btn.getAttribute("data-src") || ""
       )
       let currentIndex = 0
+      let isAnimating = false
 
-      const updateGallery = (index: number) => {
+      const updateGallery = (index: number, direction?: "next" | "prev") => {
+        if (isAnimating) return
         if (index < 0) index = images.length - 1
         if (index >= images.length) index = 0
+        if (index === currentIndex && !direction) {
+          mainImg.style.transition = ""
+          mainImg.style.transform = ""
+          mainImg.style.opacity = "1"
+          return
+        }
+
+        isAnimating = true
         currentIndex = index
 
-        mainImg.style.opacity = "0.4"
+        const outOffset = direction === "next" ? "-24px" : direction === "prev" ? "24px" : "0px"
+        const inOffset = direction === "next" ? "24px" : direction === "prev" ? "-24px" : "0px"
+
+        mainImg.style.transition = "opacity 140ms ease-out, transform 140ms ease-out"
+        mainImg.style.opacity = "0"
+        mainImg.style.transform = `translateX(${outOffset})`
+
         setTimeout(() => {
+          mainImg.style.transition = "none"
           mainImg.src = images[currentIndex]
+          mainImg.style.transform = `translateX(${inOffset})`
+
+          // Force reflow before animating back in
+          void mainImg.offsetWidth
+
+          mainImg.style.transition = "opacity 180ms ease-out, transform 180ms ease-out"
           mainImg.style.opacity = "1"
-        }, 120)
+          mainImg.style.transform = "translateX(0)"
+
+          setTimeout(() => {
+            mainImg.style.transition = ""
+            isAnimating = false
+          }, 180)
+        }, 140)
 
         if (counter) {
           counter.textContent = `${currentIndex + 1} / ${images.length}`
@@ -249,6 +281,13 @@ const PROJECTS = projectsData.map((project) => ({
               "opacity-100"
             )
             thumb.classList.remove("border-transparent", "opacity-60")
+
+            if (thumbsContainer) {
+              const el = thumb as HTMLElement
+              const scrollTarget =
+                el.offsetLeft - thumbsContainer.clientWidth / 2 + el.clientWidth / 2
+              thumbsContainer.scrollTo({ left: scrollTarget, behavior: "smooth" })
+            }
           } else {
             thumb.classList.remove(
               "border-amber-600",
@@ -262,22 +301,112 @@ const PROJECTS = projectsData.map((project) => ({
       }
 
       thumbs.forEach((thumb, i) => {
-        thumb.addEventListener("click", () => updateGallery(i))
+        thumb.addEventListener("click", () => {
+          if (i === currentIndex) return
+          updateGallery(i, i > currentIndex ? "next" : "prev")
+        })
       })
 
       if (prevBtn) {
         prevBtn.addEventListener("click", (e) => {
           e.stopPropagation()
-          updateGallery(currentIndex - 1)
+          updateGallery(currentIndex - 1, "prev")
         })
       }
 
       if (nextBtn) {
         nextBtn.addEventListener("click", (e) => {
           e.stopPropagation()
-          updateGallery(currentIndex + 1)
+          updateGallery(currentIndex + 1, "next")
         })
       }
+
+      // Swipe / drag support (touch & mouse)
+      let startX = 0
+      let startY = 0
+      let deltaX = 0
+      let deltaY = 0
+      let isDragging = false
+      let horizontalLock: boolean | null = null
+
+      const cleanupListeners = () => {
+        window.removeEventListener("pointermove", onPointerMove)
+        window.removeEventListener("pointerup", onPointerEnd)
+        window.removeEventListener("pointercancel", onPointerCancel)
+      }
+
+      const resetDragVisual = () => {
+        mainImg.style.transition = "opacity 180ms ease-out, transform 180ms ease-out"
+        mainImg.style.transform = "translateX(0)"
+        mainImg.style.opacity = "1"
+      }
+
+      const onPointerMove = (e: PointerEvent) => {
+        if (!isDragging) return
+        deltaX = e.clientX - startX
+        deltaY = e.clientY - startY
+
+        if (horizontalLock === null && (Math.abs(deltaX) > 6 || Math.abs(deltaY) > 6)) {
+          horizontalLock = Math.abs(deltaX) >= Math.abs(deltaY)
+          if (!horizontalLock) {
+            isDragging = false
+            cleanupListeners()
+            resetDragVisual()
+            return
+          }
+        }
+
+        if (horizontalLock) {
+          mainImg.style.transition = "none"
+          const damped = deltaX * 0.45
+          mainImg.style.transform = `translateX(${damped}px)`
+          const fade = Math.max(0.55, 1 - Math.abs(deltaX) / 260)
+          mainImg.style.opacity = String(fade)
+        }
+      }
+
+      const onPointerEnd = () => {
+        if (!isDragging) {
+          cleanupListeners()
+          return
+        }
+        isDragging = false
+        cleanupListeners()
+
+        const threshold = 40
+        if (horizontalLock && Math.abs(deltaX) > threshold) {
+          if (deltaX < 0) {
+            updateGallery(currentIndex + 1, "next")
+          } else {
+            updateGallery(currentIndex - 1, "prev")
+          }
+        } else {
+          resetDragVisual()
+        }
+      }
+
+      const onPointerCancel = () => {
+        isDragging = false
+        cleanupListeners()
+        resetDragVisual()
+      }
+
+      gallery.addEventListener("pointerdown", (e: PointerEvent) => {
+        if ((e.target as HTMLElement).closest("button")) return
+        if (e.pointerType === "mouse" && e.button !== 0) return
+        if (isAnimating) return
+
+        startX = e.clientX
+        startY = e.clientY
+        deltaX = 0
+        deltaY = 0
+        horizontalLock = null
+        isDragging = true
+
+        window.addEventListener("pointermove", onPointerMove)
+        window.addEventListener("pointerup", onPointerEnd)
+        window.addEventListener("pointercancel", onPointerCancel)
+      })
     })
   })
 </script>
